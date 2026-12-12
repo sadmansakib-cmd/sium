@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SwiftCourier – Courier &amp; Parcel Tracking</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="app" class="app-root"></div>
+
+  <nav id="dock" class="dock" aria-label="Primary navigation"></nav>
+
+  <div id="modal" class="modal-backdrop" onclick="if(event.target===this)closeModal()">
+    <div class="modal-card" id="mbody" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
