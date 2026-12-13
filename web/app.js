@@ -27,7 +27,7 @@ const NEXT = {
 };
 
 const nm = (s) => (s || '').replace(/_/g, ' ');
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = (s) => String(s ?? '').replace(/[&<>'"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
 const money = (n) => '৳' + Number(n || 0).toFixed(2);
 const fmtShort = (d) => {
   if (!d) return '-';
@@ -336,7 +336,7 @@ function darkSheetHtml(p, isModal = false) {
         </div>
         <p style="color:#9b9ca6;font-size:.86rem;margin:14px 0">Search any tracking ID or click a shipment card on the left to inspect its live route map, milestone stepper, cost breakdown, and scan timeline.</p>
         <div class="act">
-          <input id="panelTrackInp" placeholder="e.g. TRK-20261213-0001" style="background:#242428;border-color:rgba(255,255,255,0.12);color:#fff">
+          <input id="panelTrackInp" placeholder="e.g. TRK-20261213-0001" onkeydown="if(event.key==='Enter')inspectById(this.value.trim())" style="background:#242428;border-color:rgba(255,255,255,0.12);color:#fff">
           <button type="button" class="btn accent sm" onclick="inspectById($('#panelTrackInp').value.trim())">Track</button>
         </div>
       </div>
@@ -348,7 +348,8 @@ function darkSheetHtml(p, isModal = false) {
   const agentName = p.agent || 'Pending Assignment';
   const initials = agentName.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   const canReceipt = me && (me.role === 'ADMIN' || (me.role === 'CUSTOMER' && p.senderId === me.id)) && p.receipt;
-  const agentCanUpdate = me && me.role === 'AGENT' && (NEXT[p.status] || []).length > 0;
+  const agentCanUpdate = me && me.role === 'AGENT' && !p.restricted && p.agentId &&
+    p.agentId.toLowerCase() === String(me.id).toLowerCase() && (NEXT[p.status] || []).length > 0;
 
   return `
   <div class="track-shell">
@@ -438,9 +439,22 @@ function toggleSheetTimeline() {
   refreshTrackingPanels();
 }
 
+function syncSelected(list, fallback) {
+  if (selectedParcel) {
+    const fresh = list.find((p) => p.id === selectedParcel.id);
+    if (fresh) {
+      selectedParcel = fresh;
+      return;
+    }
+  }
+  if (!selectedParcel && fallback) selectedParcel = fallback;
+}
+
 function refreshTrackingPanels() {
   const desktopPanel = $('#desktopTrackPanel');
   if (desktopPanel) desktopPanel.innerHTML = darkSheetHtml(selectedParcel, false);
+  const standalone = $('#trkStandalone');
+  if (standalone) standalone.innerHTML = darkSheetHtml(selectedParcel, false);
   if ($('#modal').style.display === 'flex' && $('#mbody .track-shell')) {
     openModal(darkSheetHtml(selectedParcel, true), true);
   }
@@ -454,12 +468,8 @@ function inspectById(id) {
   run(async () => {
     const p = await api('/track?id=' + encodeURIComponent(id));
     selectedParcel = p;
-    if (window.innerWidth <= 960 || view === 'track') {
-      if (window.innerWidth <= 960) {
-        openModal(darkSheetHtml(p, true), true);
-      } else {
-        refreshTrackingPanels();
-      }
+    if (view !== 'track' && window.innerWidth <= 960) {
+      openModal(darkSheetHtml(p, true), true);
     } else {
       refreshTrackingPanels();
     }
@@ -867,7 +877,7 @@ function renderCustomerHome() {
     const list = await api('/my/parcels');
     cache.custParcels = list;
     const current = list.find((p) => !['DELIVERED', 'CANCELLED', 'RETURNED'].includes(p.status)) || list[0] || null;
-    if (!selectedParcel && current) selectedParcel = current;
+    syncSelected(list, current);
     $('#custSpot').innerHTML = spotlightCardHtml(current);
     filterCustHome();
     refreshTrackingPanels();
@@ -883,6 +893,7 @@ function filterCustHome() {
 function trackFromCustHome() {
   const v = $('#custHomeSearch')?.value.trim();
   if (v) inspectById(v);
+  else openTrackPrompt();
 }
 
 function renderCustomerShipments() {
@@ -909,7 +920,7 @@ function renderCustomerShipments() {
   run(async () => {
     const list = await api('/my/parcels');
     cache.custParcels = list;
-    if (!selectedParcel && list[0]) selectedParcel = list[0];
+    syncSelected(list, list[0]);
     paintCustShipments();
     refreshTrackingPanels();
   });
@@ -1046,7 +1057,7 @@ function saveProfile(e) {
   e.preventDefault();
   run(async () => {
     const u = await api('/profile', fd(e));
-    me = { ...me, name: u.name, address: u.address };
+    me = { ...me, ...u };
     localStorage.setItem('swiftcourier_me', JSON.stringify(me));
     toast('Profile updated');
     render();
@@ -1077,7 +1088,7 @@ function renderAgentHome() {
     const list = await api('/agent/parcels');
     cache.agentParcels = list;
     const active = list.filter((p) => !['DELIVERED', 'CANCELLED', 'RETURNED'].includes(p.status));
-    if (!selectedParcel && (active[0] || list[0])) selectedParcel = active[0] || list[0];
+    syncSelected(list, active[0] || list[0]);
     $('#agStats').innerHTML = [
       ['Assigned', list.length],
       ['Active', active.length],
@@ -1093,6 +1104,7 @@ function renderAgentHome() {
 function trackFromAg() {
   const v = $('#agSearch')?.value.trim();
   if (v) inspectById(v);
+  else openTrackPrompt();
 }
 
 function paintAgentHome() {
@@ -1137,7 +1149,8 @@ function renderAgentProfile() {
 
 function setAgentStatus(id, status, customComment) {
   run(async () => {
-    const comment = (customComment !== undefined ? customComment : ($('#c-' + id)?.value || '')).trim();
+    const inp = document.getElementById('c-' + id);
+    const comment = (customComment !== undefined ? customComment : (inp ? inp.value : '')).trim();
     const res = await api('/agent/status', { id, status, comment });
     if (res.parcel) selectedParcel = res.parcel;
     toast('Updated to ' + nm(status));
@@ -1180,7 +1193,7 @@ function renderAdminHome() {
   run(async () => {
     const [sum, parcels] = await Promise.all([api('/admin/summary'), api('/admin/parcels')]);
     cache.adminParcels = parcels;
-    if (!selectedParcel && parcels[0]) selectedParcel = parcels[0];
+    syncSelected(parcels, parcels[0]);
     $('#admHomeStats').innerHTML = [
       ['Total Parcels', sum.total],
       ['Pending', sum.pending],
@@ -1195,6 +1208,7 @@ function renderAdminHome() {
 function trackFromAdmHome() {
   const v = $('#admHomeSearch')?.value.trim();
   if (v) inspectById(v);
+  else openTrackPrompt();
 }
 
 function paintAdmRecent() {
@@ -1233,7 +1247,7 @@ function renderAdminParcels() {
     const [parcels, agents] = await Promise.all([api('/admin/parcels'), api('/admin/agents')]);
     cache.adminParcels = parcels;
     cache.adminAgents = agents.filter((a) => a.active);
-    if (!selectedParcel && parcels[0]) selectedParcel = parcels[0];
+    syncSelected(parcels, parcels[0]);
     paintAdminParcelTable();
     refreshTrackingPanels();
   });

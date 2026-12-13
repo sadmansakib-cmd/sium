@@ -534,6 +534,7 @@ button { cursor: pointer; }
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
+  flex-wrap: wrap;
 }
 
 .sheet-label {
@@ -722,8 +723,15 @@ button { cursor: pointer; }
   display: flex;
   align-items: center;
   gap: 6px;
+  max-width: calc(100vw - 24px);
   box-shadow: 0 18px 40px rgba(15, 15, 18, 0.34);
   border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+@media (max-width: 440px) {
+  .dock { padding: 6px 8px; gap: 2px; }
+  .dock-item { padding: 6px 8px; font-size: 0.65rem; }
+  .dock-plus { width: 42px; height: 42px; margin: 0 2px; }
 }
 
 .dock-item {
